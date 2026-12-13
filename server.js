@@ -33,16 +33,16 @@ const pool = mysql.createPool({
   user: process.env.MYSQL_USER,
   password: process.env.MYSQL_PASSWORD,
   database: process.env.MYSQL_DATABASE,
-  ssl: process.env.MYSQL_SSL === 'true' ? { minVersion: 'TLSv1.2' } : undefined,
+  ssl: process.env.MYSQL_SSL === 'true'
+    ? { minVersion: 'TLSv1.2' }
+    : undefined,
   waitForConnections: true,
   connectionLimit: 10,
 });
 
+// Vercel serves files from public/. This middleware also supports local running.
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '100kb' }));
-
-// This serves public files during local development.
-// Vercel serves files from the root public folder itself.
 app.use(express.static(path.join(__dirname, 'public')));
 
 function signToken(user) {
@@ -62,7 +62,7 @@ function authenticate(req, res, next) {
 
   try {
     req.user = jwt.verify(token, process.env.JWT_SECRET);
-    next();
+    return next();
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session.' });
   }
@@ -77,6 +77,7 @@ app.get('/health', async (_req, res) => {
     await pool.query('SELECT 1');
     return res.json({ ok: true, database: 'connected' });
   } catch (error) {
+    console.error('Database health check failed:', error);
     return res.status(503).json({
       ok: false,
       database: 'unavailable',
@@ -89,7 +90,14 @@ app.post('/auth/signup', async (req, res, next) => {
   try {
     const { name, email, password } = req.body || {};
 
-    if (!name?.trim() || !email?.includes('@') || !password || password.length < 8) {
+    if (
+      typeof name !== 'string' ||
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      !name.trim() ||
+      !email.includes('@') ||
+      password.length < 8
+    ) {
       return res.status(400).json({
         error: 'Name, valid email, and an 8-character password are required.',
       });
@@ -113,7 +121,9 @@ app.post('/auth/signup', async (req, res, next) => {
     return res.status(201).json({ user, token: signToken(user) });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
-      return res.status(409).json({ error: 'An account already uses this email.' });
+      return res.status(409).json({
+        error: 'An account already uses this email.',
+      });
     }
 
     return next(error);
@@ -144,10 +154,6 @@ app.post('/auth/login', async (req, res, next) => {
   }
 });
 
-/*
- * Looks up the selected food in USDA FoodData Central.
- * Set USDA_FDC_API_KEY in Vercel Environment Variables.
- */
 app.post('/nutrition/analyze', authenticate, async (req, res) => {
   try {
     const { food, foodGroup } = req.body || {};
@@ -155,7 +161,9 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
     const validGroups = ['Fruit', 'Vegetables', 'Milk products'];
 
     if (!query || query.length > 100 || !validGroups.includes(foodGroup)) {
-      return res.status(400).json({ error: 'Choose a valid food and food group.' });
+      return res.status(400).json({
+        error: 'Choose a valid food and food group.',
+      });
     }
 
     const apiKey = process.env.USDA_FDC_API_KEY;
@@ -166,7 +174,9 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
       });
     }
 
-    const searchUrl = new URL('https://api.nal.usda.gov/fdc/v1/foods/search');
+    const searchUrl = new URL(
+      'https://api.nal.usda.gov/fdc/v1/foods/search',
+    );
     searchUrl.searchParams.set('api_key', apiKey);
 
     const searchResponse = await fetch(searchUrl, {
@@ -174,21 +184,39 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         query,
-        pageSize: 10,
+        pageSize: 25,
         dataType: ['Foundation', 'SR Legacy', 'Survey (FNDDS)'],
       }),
     });
 
     if (!searchResponse.ok) {
       console.error('USDA search returned status:', searchResponse.status);
-      return res.status(502).json({ error: 'USDA food search failed. Please try again.' });
+      return res.status(502).json({
+        error: 'USDA food search failed. Please try again.',
+      });
     }
 
     const searchData = await searchResponse.json();
-    const match = searchData.foods?.[0];
+    const candidates = Array.isArray(searchData.foods)
+      ? searchData.foods
+      : [];
+
+    // Avoid processed matches when the selected menu item is meant to be fresh.
+    const unsuitable = /(candied|canned|dried|juice|pie|sauce|cooked|frozen|dehydrated|sweetened)/i;
+    const suitable = candidates.filter(
+      (item) => !unsuitable.test(item.description || ''),
+    );
+
+    const match =
+      suitable.find((item) => /\braw\b/i.test(item.description || '')) ||
+      suitable.find((item) => item.dataType === 'Foundation') ||
+      suitable.find((item) => item.dataType === 'SR Legacy') ||
+      suitable[0];
 
     if (!match?.fdcId) {
-      return res.status(404).json({ error: `No USDA result found for "${query}".` });
+      return res.status(404).json({
+        error: `No suitable USDA result found for "${query}".`,
+      });
     }
 
     const detailUrl = new URL(
@@ -200,7 +228,9 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
 
     if (!detailResponse.ok) {
       console.error('USDA details returned status:', detailResponse.status);
-      return res.status(502).json({ error: 'USDA nutrition details could not be loaded.' });
+      return res.status(502).json({
+        error: 'USDA nutrition details could not be loaded.',
+      });
     }
 
     const details = await detailResponse.json();
@@ -209,7 +239,9 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
     function findNutrient(number) {
       const item = nutrients.find((entry) => {
         const nutrient = entry.nutrient || {};
-        return String(nutrient.number ?? entry.nutrientNumber ?? '') === number;
+        return String(
+          nutrient.number ?? entry.nutrientNumber ?? '',
+        ) === number;
       });
 
       const amount = item?.amount ?? item?.value;
@@ -228,8 +260,8 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
       });
     }
 
-    // The USDA values used here are per 100 grams.
     return res.json({
+      fdcId: details.fdcId || match.fdcId,
       food: details.description || match.description || query,
       foodGroup,
       weight: 100,
@@ -241,7 +273,9 @@ app.post('/nutrition/analyze', authenticate, async (req, res) => {
     });
   } catch (error) {
     console.error('USDA lookup error:', error);
-    return res.status(500).json({ error: 'Could not look up nutrition right now.' });
+    return res.status(500).json({
+      error: 'Could not look up nutrition right now.',
+    });
   }
 });
 
@@ -265,22 +299,43 @@ app.get('/scans', authenticate, async (req, res, next) => {
 
 app.post('/scans', authenticate, async (req, res, next) => {
   try {
-    const { food, foodGroup, calories, protein, carbs, fats, weight } = req.body || {};
+    const {
+      food,
+      foodGroup,
+      calories,
+      protein,
+      carbs,
+      fats,
+      weight,
+    } = req.body || {};
+
     const validGroups = ['Fruit', 'Vegetables', 'Milk products'];
 
     if (
-      !food?.trim() ||
+      typeof food !== 'string' ||
+      !food.trim() ||
       !validGroups.includes(foodGroup) ||
       ![calories, protein, carbs, fats, weight].every(validNumber)
     ) {
-      return res.status(400).json({ error: 'The food analysis data is invalid.' });
+      return res.status(400).json({
+        error: 'The food analysis data is invalid.',
+      });
     }
 
     const [result] = await pool.execute(
       `INSERT INTO food_analyses
        (user_id, food_name, food_group, calories, protein, carbohydrates, fats, weight)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [req.user.sub, food.trim(), foodGroup, calories, protein, carbs, fats, weight],
+      [
+        req.user.sub,
+        food.trim(),
+        foodGroup,
+        calories,
+        protein,
+        carbs,
+        fats,
+        weight,
+      ],
     );
 
     return res.status(201).json({ id: result.insertId });
