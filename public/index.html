@@ -7,8 +7,9 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
-    <title>nInutri — Food Nutrition Lookup</title>
+    <title>nInutri — Live Food Analyzer</title>
   </head>
+
   <body>
     <section class="auth-screen" id="authScreen">
       <div class="auth-brand">
@@ -17,9 +18,9 @@
       </div>
 
       <div class="auth-card">
-        <p class="eyebrow">FOOD NUTRITION LOOKUP</p>
+        <p class="eyebrow">SMART NIR FOOD ANALYZER</p>
         <h1>Eat with<br /><em>clarity.</em></h1>
-        <p class="lede">Look up nutrition information for foods in the USDA database.</p>
+        <p class="lede">Connect your analyzer to receive live food readings.</p>
 
         <div class="auth-tabs">
           <button class="chosen" data-auth="login">Log in</button>
@@ -49,7 +50,7 @@
         </form>
 
         <p class="auth-note">
-          Your saved nutrition lookups are associated with your account.
+          Saved readings are associated with your account.
         </p>
       </div>
     </section>
@@ -63,7 +64,7 @@
 
         <div class="device-status">
           <i></i>
-          <span>USDA food lookup</span>
+          <span>Analyzer disconnected</span>
         </div>
 
         <button class="avatar" id="accountBtn">N</button>
@@ -73,23 +74,21 @@
         <section class="view active" id="homeView">
           <p class="eyebrow">WELCOME</p>
           <h1>Your food,<br /><em>understood.</em></h1>
-          <p class="lede">
-            Look up nutrition information for a selected food.
-          </p>
+          <p class="lede">View live readings from your ESP32 food analyzer.</p>
 
           <article class="analyzer-card">
             <div>
-              <span class="device-label">USDA FOOD DATA</span>
-              <h2>Find food<br />nutrition.</h2>
-              <p>Choose a food to look up its USDA nutrition information.</p>
+              <span class="device-label">SMART-NIR-ANALYZER</span>
+              <h2>Ready to<br />scan food.</h2>
+              <p>Connect your ESP32 analyzer to receive its live scan.</p>
               <button class="outline" data-view="analyze">
-                Choose food <b>→</b>
+                Connect analyzer <b>→</b>
               </button>
             </div>
 
             <div class="sensor" aria-hidden="true">
               <div class="sensor-ring"><b></b></div>
-              <span>DATA</span>
+              <span>BLE</span>
             </div>
           </article>
 
@@ -97,25 +96,23 @@
             <div class="section-head">
               <div>
                 <p class="eyebrow">AT A GLANCE</p>
-                <h2>Latest food</h2>
+                <h2>Latest reading</h2>
               </div>
               <button class="link" data-view="history">View history</button>
             </div>
 
             <div class="latest-card" id="latestCard">
               <span>✦</span>
-              <p>No food looked up yet.<br />Start your first lookup.</p>
+              <p>No device readings yet.<br />Connect the analyzer to begin.</p>
             </div>
           </div>
         </section>
 
         <section class="view" id="analyzeView">
           <button class="back" data-view="home">← <span>Home</span></button>
-          <p class="eyebrow">NEW LOOKUP</p>
-          <h1>Choose your<br /><em>food.</em></h1>
-          <p class="lede">
-            Select a food to search the USDA FoodData Central database.
-          </p>
+          <p class="eyebrow">LIVE DEVICE SCAN</p>
+          <h1>Connect your<br /><em>analyzer.</em></h1>
+          <p class="lede">Place the analyzer nearby and connect over Bluetooth.</p>
 
           <div class="select-block">
             <label>Food group</label>
@@ -128,37 +125,37 @@
           </div>
 
           <button class="primary full" id="startAnalysis">
-            <span>Look up nutrition</span>
+            <span>Connect to analyzer</span>
             <b>→</b>
           </button>
 
           <p class="footnote">
-            USDA nutrition values shown by this app are for 100 grams.
+            Keep this page open while the analyzer sends a scan.
           </p>
         </section>
 
         <section class="view" id="resultsView">
           <button class="back" data-view="analyze">
-            ← <span>Change food</span>
+            ← <span>Connect again</span>
           </button>
 
-          <p class="eyebrow">FOOD RESULT</p>
+          <p class="eyebrow">ESP32 FOOD RESULT</p>
 
           <div class="result-heading">
             <div>
-              <h1 id="foodName">Selected food</h1>
-              <p id="foodGroupName">USDA FoodData Central</p>
+              <h1 id="foodName">Waiting for analyzer</h1>
+              <p id="foodGroupName">On-device model</p>
             </div>
-            <span class="success">USDA RESULT</span>
+            <span class="success">DEVICE SCAN</span>
           </div>
 
           <article class="energy-card">
-            <span>Energy per 100 g</span>
+            <span>Energy for scanned portion</span>
             <strong id="calories">— <small>kcal</small></strong>
-            <p>USDA FoodData Central reference value</p>
+            <p>Predicted by the model running on your ESP32.</p>
             <div>
               <span>Food weight</span>
-              <b id="weight">100 g</b>
+              <b id="weight">—</b>
             </div>
           </article>
 
@@ -180,10 +177,16 @@
               <p>Fats</p>
               <strong id="fats">—</strong>
             </article>
+
+            <article id="temperatureCard">
+              <span class="metric temp">°</span>
+              <p>Temperature</p>
+              <strong id="temperature">—</strong>
+            </article>
           </div>
 
           <p class="footnote">
-            Source: USDA FoodData Central. Values are per 100 grams.
+            Values are predictions from your ESP32 model.
           </p>
 
           <button class="primary full" id="saveAnalysis">
@@ -200,12 +203,12 @@
             <button class="link" id="clearHistory">Clear all</button>
           </div>
 
-          <p class="lede">Your saved food nutrition lookups.</p>
+          <p class="lede">Your saved analyzer readings.</p>
           <div class="history-list" id="historyList"></div>
 
           <div class="empty" id="emptyHistory">
             <span>⌁</span>
-            <p>No saved lookups yet.</p>
+            <p>No saved readings yet.</p>
           </div>
         </section>
 
@@ -225,8 +228,8 @@
           <article class="sync-card">
             <div>
               <span class="sync-dot"></span>
-              <strong>MySQL data sync</strong>
-              <p id="syncCopy">Log in to sync your saved lookups.</p>
+              <strong>Database sync</strong>
+              <p id="syncCopy">Log in to save readings to your account.</p>
             </div>
             <span class="sync-state" id="syncState">LOCAL</span>
           </article>
