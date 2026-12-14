@@ -40,7 +40,7 @@ const pool = mysql.createPool({
   connectionLimit: 10,
 });
 
-// Vercel serves files from public/. This middleware also supports local running.
+// Vercel serves files from public/. This also supports local development.
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '100kb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -151,131 +151,6 @@ app.post('/auth/login', async (req, res, next) => {
     });
   } catch (error) {
     return next(error);
-  }
-});
-
-app.post('/nutrition/analyze', authenticate, async (req, res) => {
-  try {
-    const { food, foodGroup } = req.body || {};
-    const query = String(food || '').trim();
-    const validGroups = ['Fruit', 'Vegetables', 'Milk products'];
-
-    if (!query || query.length > 100 || !validGroups.includes(foodGroup)) {
-      return res.status(400).json({
-        error: 'Choose a valid food and food group.',
-      });
-    }
-
-    const apiKey = process.env.USDA_FDC_API_KEY;
-
-    if (!apiKey) {
-      return res.status(503).json({
-        error: 'USDA lookup is not configured. Add USDA_FDC_API_KEY in Vercel.',
-      });
-    }
-
-    const searchUrl = new URL(
-      'https://api.nal.usda.gov/fdc/v1/foods/search',
-    );
-    searchUrl.searchParams.set('api_key', apiKey);
-
-    const searchResponse = await fetch(searchUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        query,
-        pageSize: 25,
-        dataType: ['Foundation', 'SR Legacy', 'Survey (FNDDS)'],
-      }),
-    });
-
-    if (!searchResponse.ok) {
-      console.error('USDA search returned status:', searchResponse.status);
-      return res.status(502).json({
-        error: 'USDA food search failed. Please try again.',
-      });
-    }
-
-    const searchData = await searchResponse.json();
-    const candidates = Array.isArray(searchData.foods)
-      ? searchData.foods
-      : [];
-
-    // Avoid processed matches when the selected menu item is meant to be fresh.
-    const unsuitable = /(candied|canned|dried|juice|pie|sauce|cooked|frozen|dehydrated|sweetened)/i;
-    const suitable = candidates.filter(
-      (item) => !unsuitable.test(item.description || ''),
-    );
-
-    const match =
-      suitable.find((item) => /\braw\b/i.test(item.description || '')) ||
-      suitable.find((item) => item.dataType === 'Foundation') ||
-      suitable.find((item) => item.dataType === 'SR Legacy') ||
-      suitable[0];
-
-    if (!match?.fdcId) {
-      return res.status(404).json({
-        error: `No suitable USDA result found for "${query}".`,
-      });
-    }
-
-    const detailUrl = new URL(
-      `https://api.nal.usda.gov/fdc/v1/food/${encodeURIComponent(match.fdcId)}`,
-    );
-    detailUrl.searchParams.set('api_key', apiKey);
-
-    const detailResponse = await fetch(detailUrl);
-
-    if (!detailResponse.ok) {
-      console.error('USDA details returned status:', detailResponse.status);
-      return res.status(502).json({
-        error: 'USDA nutrition details could not be loaded.',
-      });
-    }
-
-    const details = await detailResponse.json();
-    const nutrients = details.foodNutrients || [];
-
-    function findNutrient(number) {
-      const item = nutrients.find((entry) => {
-        const nutrient = entry.nutrient || {};
-        return String(
-          nutrient.number ?? entry.nutrientNumber ?? '',
-        ) === number;
-      });
-
-      const amount = item?.amount ?? item?.value;
-      return Number.isFinite(Number(amount)) ? Number(amount) : null;
-    }
-
-    // USDA nutrient numbers: 208 energy, 203 protein, 205 carbs, 204 total fat.
-    const calories = findNutrient('208');
-    const protein = findNutrient('203');
-    const carbs = findNutrient('205');
-    const fats = findNutrient('204');
-
-    if ([calories, protein, carbs, fats].some((value) => value === null)) {
-      return res.status(422).json({
-        error: 'This USDA record is missing nutrition values. Try another food.',
-      });
-    }
-
-    return res.json({
-      fdcId: details.fdcId || match.fdcId,
-      food: details.description || match.description || query,
-      foodGroup,
-      weight: 100,
-      calories,
-      protein,
-      carbs,
-      fats,
-      source: 'USDA FoodData Central',
-    });
-  } catch (error) {
-    console.error('USDA lookup error:', error);
-    return res.status(500).json({
-      error: 'Could not look up nutrition right now.',
-    });
   }
 });
 
