@@ -65,7 +65,7 @@ while (brandText.nextNode()) {
     brandText.currentNode.nodeValue.replaceAll('nInutri', APP_NAME);
 }
 
-// Remove remaining demo wording from the existing page.
+// Replace leftover demo wording in the current page.
 const textChanges = [
   ['#authScreen .auth-card .eyebrow', 'SMART NIR FOOD ANALYZER'],
   ['#authScreen .auth-card .lede', 'Connect your analyzer to receive live food readings.'],
@@ -91,7 +91,12 @@ for (const [selector, text] of textChanges) {
   if (element) element.innerHTML = text;
 }
 
-// Add a temperature card if the page does not already include one.
+// Hide the old, empty food group and food type fields.
+$$('#analyzeView .select-block').forEach((element) => {
+  element.hidden = true;
+});
+
+// Add a temperature card if the page does not already have one.
 const metricGrid = $('#resultsView .metric-grid');
 if (metricGrid && !$('#temperature')) {
   metricGrid.insertAdjacentHTML(
@@ -104,7 +109,7 @@ if (metricGrid && !$('#temperature')) {
   );
 }
 
-// Add the connection message and category/fruit selection dialog.
+// Theme-matching connection message and food selection dialog.
 const flowStyles = document.createElement('style');
 flowStyles.textContent = `
   #analyzerToast {
@@ -449,9 +454,8 @@ function parseDeviceMessage(line) {
 
   current = {
     id: `local-${crypto.randomUUID?.() || Date.now()}`,
-    // Food and nutrition values displayed come from the ESP32 message.
+    // The food and nutrition values shown come from the ESP32 message.
     food: foodName,
-    // This is the app-selected category, not a nutrition value.
     foodGroup:
       message.foodGroup ||
       message.food_group ||
@@ -602,7 +606,7 @@ async function history() {
         store([...databaseRows, ...localOnly].slice(0, 100));
       }
     } catch {
-      // Keep displaying local history if the server is temporarily unavailable.
+      // Keep showing local history if the server is temporarily unavailable.
     }
   }
 
@@ -783,7 +787,7 @@ $('#startAnalysis')?.addEventListener('click', () => {
   handleConnectButton('analyze');
 });
 
-// Make the analyzer card on the Home page start Bluetooth connection too.
+// Connect button on the Home page.
 document.addEventListener(
   'click',
   (event) => {
