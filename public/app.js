@@ -301,7 +301,19 @@ function openFruitFlow() {
             'Place it on the analyzer. The nutrition reading will appear when the ESP32 sends its scan.';
           options.innerHTML =
             '<button class="flow-primary" id="closeFruitFlowAfterSelection">Continue waiting for scan</button>';
-          $('#closeFruitFlowAfterSelection').onclick = closeFruitFlow;
+
+          $('#closeFruitFlowAfterSelection').onclick = () => {
+            // Explicitly keep the Analyze page visible while waiting for BLE data.
+            view('analyze');
+            closeFruitFlow();
+
+            const status = $('.device-status span');
+            if (status) {
+              status.textContent = bleDevice?.gatt?.connected
+                ? 'Analyzer connected — waiting for scan'
+                : 'Analyzer disconnected';
+            }
+          };
         };
       });
     };
@@ -467,6 +479,7 @@ function parseDeviceMessage(line) {
     createdAt: new Date().toISOString(),
   };
 
+  // A valid ESP32 message opens the micronutrients/results page.
   showResult(current);
 }
 
@@ -549,7 +562,7 @@ async function connectToAnalyzer() {
 
   showToast('Connection successful');
 
-  // Set Analyze as the page underneath the dialog, including when connecting from Home.
+  // Show Analyze underneath the dialog, even if connection began on Home.
   view('analyze');
   openFruitFlow();
 }
@@ -608,7 +621,7 @@ async function history() {
         store([...databaseRows, ...localOnly].slice(0, 100));
       }
     } catch {
-      // Keep showing local history if the server is temporarily unavailable.
+      // Continue showing locally saved history if the server is unavailable.
     }
   }
 
@@ -788,7 +801,6 @@ $('#startAnalysis')?.addEventListener('click', () => {
   handleConnectButton('analyze');
 });
 
-// Make the analyzer card on Home start Bluetooth connection too.
 document.addEventListener(
   'click',
   (event) => {
