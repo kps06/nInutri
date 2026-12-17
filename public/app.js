@@ -20,10 +20,7 @@ const NUS_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX_UUID = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
 const foods = {
-  Fruit: ['Apple', 'Banana', 'Mango', 'Orange', 'Grapes', 'Papaya'],
-  Vegetables: ['Tomato', 'Carrot', 'Cucumber', 'Potato', 'Spinach', 'Broccoli'],
-  Grains: ['Rice', 'Wheat', 'Oats', 'Corn', 'Millet', 'Quinoa', 'Barley'],
-  'Milk products': ['Milk', 'Paneer', 'Curd', 'Yogurt', 'Cheese'],
+  Fruit: ['Orange', 'Apple', 'Banana', 'Banana (Elichi)'],
 };
 
 const SAVABLE_GROUPS = ['Fruit', 'Vegetables', 'Milk products'];
@@ -34,10 +31,20 @@ let bleDevice = null;
 let bleCharacteristic = null;
 let bleBuffer = '';
 let bleDecoder = new TextDecoder();
+let selectedFruit = '';
+let toastTimer = null;
 
-const local = () => JSON.parse(localStorage.getItem('nInutri-history') || '[]');
+const local = () => {
+  try {
+    return JSON.parse(localStorage.getItem('nInutri-history') || '[]');
+  } catch {
+    return [];
+  }
+};
+
 const store = (value) =>
   localStorage.setItem('nInutri-history', JSON.stringify(value));
+
 const token = () => localStorage.getItem('nInutri-token') || '';
 const api = (path) => API.replace(/\/$/, '') + path;
 
@@ -46,6 +53,7 @@ document.title = `${APP_NAME} — Live Food Analyzer`;
 $$('[data-app-name]').forEach((element) => {
   element.textContent = APP_NAME;
 });
+
 $$('.logo').forEach((element) => {
   element.textContent = LOGO_MARK;
 });
@@ -56,7 +64,7 @@ while (brandText.nextNode()) {
     brandText.currentNode.nodeValue.replaceAll('nInutri', APP_NAME);
 }
 
-// Replace USDA and sample-result wording still present in index.html.
+// Update leftover demo wording in the existing page.
 const textChanges = [
   ['#authScreen .auth-card .eyebrow', 'SMART NIR FOOD ANALYZER'],
   ['#authScreen .auth-card .lede', 'Connect your analyzer to receive live food readings.'],
@@ -82,13 +90,7 @@ for (const [selector, text] of textChanges) {
   if (element) element.innerHTML = text;
 }
 
-// This app receives food identification from the hardware, so hide the old
-// manual food selectors if they are still present in index.html.
-$$('#analyzeView .select-block').forEach((element) => {
-  element.hidden = true;
-});
-
-// Add the temperature card back if the current HTML does not have one.
+// Add a temperature card if the page does not already include one.
 const metricGrid = $('#resultsView .metric-grid');
 if (metricGrid && !$('#temperature')) {
   metricGrid.insertAdjacentHTML(
@@ -101,14 +103,237 @@ if (metricGrid && !$('#temperature')) {
   );
 }
 
-$('#foodName').textContent = 'Waiting for analyzer';
-$('#foodGroupName').textContent = 'On-device model';
-$('#calories').innerHTML = '— <small>kcal</small>';
-$('#weight').textContent = '—';
-$('#protein').textContent = '—';
-$('#carbs').textContent = '—';
-$('#fats').textContent = '—';
-if ($('#temperature')) $('#temperature').textContent = '—';
+// Add theme-matching styles and the fruit selection dialog.
+const flowStyles = document.createElement('style');
+flowStyles.textContent = `
+  #analyzerToast {
+    position: fixed;
+    z-index: 10002;
+    left: 50%;
+    bottom: 94px;
+    transform: translate(-50%, 16px);
+    opacity: 0;
+    pointer-events: none;
+    padding: 14px 20px;
+    border: 1px solid rgba(255, 61, 69, .45);
+    border-radius: 14px;
+    color: #f8f5f5;
+    background: #211819;
+    box-shadow: 0 12px 36px rgba(0, 0, 0, .4);
+    font: 500 14px/1.4 system-ui, sans-serif;
+    transition: opacity .2s ease, transform .2s ease;
+  }
+  #analyzerToast.visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  #fruitFlowOverlay {
+    position: fixed;
+    z-index: 10001;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 20px;
+    background: rgba(0, 0, 0, .72);
+    backdrop-filter: blur(8px);
+  }
+  #fruitFlowOverlay[hidden] {
+    display: none;
+  }
+  #fruitFlowDialog {
+    width: min(100%, 520px);
+    padding: 28px;
+    border: 1px solid rgba(255, 61, 69, .35);
+    border-radius: 24px;
+    color: #f7f3f3;
+    background: #151314;
+    box-shadow: 0 24px 80px rgba(0, 0, 0, .6);
+    font-family: inherit;
+  }
+  #fruitFlowDialog .flow-eyebrow {
+    margin: 0 0 10px;
+    color: #ff555c;
+    font: 700 11px/1.4 ui-monospace, monospace;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+  }
+  #fruitFlowDialog h2 {
+    margin: 0 0 8px;
+    font-size: clamp(25px, 6vw, 34px);
+    line-height: 1.1;
+    letter-spacing: -.04em;
+  }
+  #fruitFlowDialog .flow-copy {
+    margin: 0 0 22px;
+    color: #a9a2a4;
+    font-size: 14px;
+    line-height: 1.55;
+  }
+  #fruitFlowDialog .flow-options {
+    display: grid;
+    gap: 10px;
+  }
+  #fruitFlowDialog button {
+    min-height: 50px;
+    padding: 12px 16px;
+    border: 1px solid #393235;
+    border-radius: 13px;
+    color: #f8f5f5;
+    background: #1c191a;
+    font: 600 15px/1.3 inherit;
+    cursor: pointer;
+    transition: border-color .15s ease, background .15s ease, transform .15s ease;
+  }
+  #fruitFlowDialog button:hover {
+    border-color: #f0444b;
+    background: #28191b;
+    transform: translateY(-1px);
+  }
+  #fruitFlowDialog .flow-primary {
+    border-color: #ed343d;
+    background: #ed343d;
+  }
+  #fruitFlowDialog .flow-primary:hover {
+    border-color: #ff555c;
+    background: #ff424a;
+  }
+  #fruitFlowDialog .flow-close {
+    float: right;
+    width: 38px;
+    min-height: 38px;
+    padding: 0;
+    border-radius: 50%;
+    color: #b8b0b2;
+    font-size: 21px;
+  }
+  #fruitFlowDialog .flow-fruits {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  @media (max-width: 420px) {
+    #fruitFlowDialog { padding: 22px; }
+    #fruitFlowDialog .flow-fruits { grid-template-columns: 1fr; }
+  }
+`;
+document.head.appendChild(flowStyles);
+
+document.body.insertAdjacentHTML(
+  'beforeend',
+  `<div id="analyzerToast" role="status" aria-live="polite"></div>
+   <div id="fruitFlowOverlay" hidden>
+     <section id="fruitFlowDialog" role="dialog" aria-modal="true"
+       aria-labelledby="fruitFlowTitle">
+       <button class="flow-close" id="closeFruitFlow" aria-label="Close">×</button>
+       <p class="flow-eyebrow">SMART-NIR-ANALYZER</p>
+       <h2 id="fruitFlowTitle">Choose a food category</h2>
+       <p class="flow-copy" id="fruitFlowCopy">
+         Your analyzer is connected. Choose a category to continue.
+       </p>
+       <div class="flow-options" id="fruitFlowOptions">
+         <button class="flow-primary" id="selectFoodCategory">
+           Select food category
+         </button>
+       </div>
+     </section>
+   </div>`,
+);
+
+function showToast(message) {
+  const toast = $('#analyzerToast');
+  if (!toast) return;
+
+  toast.textContent = message;
+  toast.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('visible'), 3000);
+}
+
+function openFruitFlow() {
+  const overlay = $('#fruitFlowOverlay');
+  const title = $('#fruitFlowTitle');
+  const copy = $('#fruitFlowCopy');
+  const options = $('#fruitFlowOptions');
+
+  if (!overlay || !title || !copy || !options) return;
+
+  selectedFruit = '';
+  title.textContent = 'Choose a food category';
+  copy.textContent = 'Your analyzer is connected. Choose a category to continue.';
+  options.innerHTML =
+    '<button class="flow-primary" id="selectFoodCategory">Select food category</button>';
+
+  $('#selectFoodCategory').onclick = () => {
+    title.textContent = 'Select food category';
+    copy.textContent = 'Choose the type of food you are going to scan.';
+    options.innerHTML = '<button class="flow-primary" id="selectFruits">Fruits</button>';
+
+    $('#selectFruits').onclick = () => {
+      title.textContent = 'Select a fruit';
+      copy.textContent = 'Choose the fruit you are placing on the analyzer.';
+      options.innerHTML = `
+        <div class="flow-fruits">
+          ${foods.Fruit.map(
+            (fruit) =>
+              `<button type="button" data-fruit="${fruit}">${fruit}</button>`,
+          ).join('')}
+        </div>`;
+
+      $$('#fruitFlowOptions [data-fruit]').forEach((button) => {
+        button.onclick = () => {
+          selectedFruit = button.dataset.fruit;
+          title.textContent = `${selectedFruit} selected`;
+          copy.textContent =
+            'Place it on the analyzer. The nutrition reading will appear here when the ESP32 sends its scan.';
+          options.innerHTML =
+            '<button class="flow-primary" id="closeFruitFlowAfterSelection">Continue waiting for scan</button>';
+          $('#closeFruitFlowAfterSelection').onclick = closeFruitFlow;
+        };
+      });
+    };
+  };
+
+  overlay.hidden = false;
+}
+
+function closeFruitFlow() {
+  const overlay = $('#fruitFlowOverlay');
+  if (overlay) overlay.hidden = true;
+}
+
+$('#closeFruitFlow').onclick = closeFruitFlow;
+$('#fruitFlowOverlay').addEventListener('click', (event) => {
+  if (event.target === $('#fruitFlowOverlay')) closeFruitFlow();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') closeFruitFlow();
+});
+
+function escapeHTML(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
+const initialMetric = (selector, value) => {
+  const element = $(selector);
+  if (element) element.textContent = value;
+};
+
+initialMetric('#foodName', 'Waiting for analyzer');
+initialMetric('#foodGroupName', 'ESP32 live reading');
+initialMetric('#weight', '—');
+initialMetric('#protein', '—');
+initialMetric('#carbs', '—');
+initialMetric('#fats', '—');
+initialMetric('#temperature', '—');
+
+if ($('#calories')) $('#calories').innerHTML = '— <small>kcal</small>';
 
 function view(name) {
   $$('.view').forEach((element) => {
@@ -126,11 +351,13 @@ function view(name) {
   if (name === 'home') {
     const hour = new Date().getHours();
     const eyebrow = $('#homeView .eyebrow');
+
     if (eyebrow) {
       eyebrow.textContent =
         hour < 12 ? 'GOOD MORNING' :
         hour < 17 ? 'GOOD AFTERNOON' : 'GOOD EVENING';
     }
+
     latest();
   }
 }
@@ -158,19 +385,19 @@ function guessFoodGroup(foodName) {
 function showResult(result) {
   current = result;
 
-  $('#foodName').textContent = result.food;
-  $('#foodGroupName').textContent = result.foodGroup || 'On-device model';
-  $('#calories').innerHTML =
-    `${Number(result.calories).toFixed(1)} <small>kcal</small>`;
-  $('#weight').textContent = `${Number(result.weight).toFixed(2)} g`;
-  $('#protein').textContent = `${Number(result.protein).toFixed(2)}g`;
-  $('#carbs').textContent = `${Number(result.carbs).toFixed(2)}g`;
-  $('#fats').textContent = `${Number(result.fats).toFixed(2)}g`;
+  initialMetric('#foodName', result.food);
+  initialMetric('#foodGroupName', result.foodGroup || 'ESP32 live reading');
 
-  const temperature = $('#temperature');
-  if (temperature) {
-    temperature.textContent = `${Number(result.temperature).toFixed(2)}°C`;
+  if ($('#calories')) {
+    $('#calories').innerHTML =
+      `${Number(result.calories).toFixed(1)} <small>kcal</small>`;
   }
+
+  initialMetric('#weight', `${Number(result.weight).toFixed(2)} g`);
+  initialMetric('#protein', `${Number(result.protein).toFixed(2)}g`);
+  initialMetric('#carbs', `${Number(result.carbs).toFixed(2)}g`);
+  initialMetric('#fats', `${Number(result.fats).toFixed(2)}g`);
+  initialMetric('#temperature', `${Number(result.temperature).toFixed(2)}°C`);
 
   const energyLabel = $('#resultsView .energy-card > span');
   if (energyLabel) {
@@ -178,8 +405,9 @@ function showResult(result) {
   }
 
   const status = $('.device-status span');
-  if (status) status.textContent = 'Analyzer connected';
+  if (status) status.textContent = 'Analyzer connected — scan received';
 
+  closeFruitFlow();
   view('results');
 }
 
@@ -190,6 +418,7 @@ function parseDeviceMessage(line) {
     message = JSON.parse(line);
   } catch (error) {
     console.error('Could not parse ESP32 JSON message:', error);
+    showToast('Received an unreadable message from the analyzer.');
     return;
   }
 
@@ -208,13 +437,17 @@ function parseDeviceMessage(line) {
     Object.values(values).some((value) => !Number.isFinite(value))
   ) {
     console.error('ESP32 message is missing a food name or numeric readings:', message);
+    showToast('The analyzer message is missing reading values.');
     return;
   }
 
   current = {
     id: `local-${crypto.randomUUID?.() || Date.now()}`,
+    // The displayed food and all nutrition values come from the ESP32 payload.
     food: foodName,
-    foodGroup: message.foodGroup || message.food_group || guessFoodGroup(foodName),
+    // Fruit is only the app's selected category; it does not change the reading.
+    foodGroup: message.foodGroup || message.food_group ||
+      (selectedFruit ? 'Fruit' : guessFoodGroup(foodName)),
     weight: values.weight,
     temperature: values.temperature,
     protein: values.protein,
@@ -241,11 +474,9 @@ function handleBleNotification(event) {
   while ((newlineIndex = bleBuffer.indexOf('\n')) !== -1) {
     const line = bleBuffer.slice(0, newlineIndex).trim();
     bleBuffer = bleBuffer.slice(newlineIndex + 1);
-
     if (line) parseDeviceMessage(line);
   }
 
-  // Avoid accumulating an invalid or incomplete message indefinitely.
   if (bleBuffer.length > 4096) {
     console.warn('Discarding an oversized incomplete BLE message.');
     bleBuffer = '';
@@ -257,12 +488,15 @@ function onBleDisconnected() {
   bleCharacteristic = null;
   bleBuffer = '';
   bleDecoder = new TextDecoder();
+  selectedFruit = '';
 
   const status = $('.device-status span');
   if (status) status.textContent = 'Analyzer disconnected';
 
   const label = $('#startAnalysis span');
   if (label) label.textContent = 'Connect to analyzer';
+
+  showToast('Analyzer disconnected.');
 }
 
 async function connectToAnalyzer() {
@@ -270,11 +504,6 @@ async function connectToAnalyzer() {
     throw new Error(
       'Bluetooth is not available in this browser. Try Chrome on desktop or Android.',
     );
-  }
-
-  if (bleDevice?.gatt?.connected) {
-    bleDevice.gatt.disconnect();
-    return;
   }
 
   bleBuffer = '';
@@ -285,6 +514,7 @@ async function connectToAnalyzer() {
     optionalServices: [NUS_SERVICE_UUID],
   });
 
+  bleDevice.removeEventListener('gattserverdisconnected', onBleDisconnected);
   bleDevice.addEventListener('gattserverdisconnected', onBleDisconnected);
 
   const server = await bleDevice.gatt.connect();
@@ -292,6 +522,10 @@ async function connectToAnalyzer() {
   bleCharacteristic = await service.getCharacteristic(NUS_TX_UUID);
 
   await bleCharacteristic.startNotifications();
+  bleCharacteristic.removeEventListener(
+    'characteristicvaluechanged',
+    handleBleNotification,
+  );
   bleCharacteristic.addEventListener(
     'characteristicvaluechanged',
     handleBleNotification,
@@ -300,7 +534,38 @@ async function connectToAnalyzer() {
   const status = $('.device-status span');
   if (status) status.textContent = 'Analyzer connected — waiting for scan';
 
-  $('#startAnalysis span').textContent = 'Disconnect analyzer';
+  const label = $('#startAnalysis span');
+  if (label) label.textContent = 'Disconnect analyzer';
+
+  showToast('Connection successful');
+  openFruitFlow();
+}
+
+async function handleConnectButton(source = 'analyze') {
+  if (bleDevice?.gatt?.connected) {
+    if (source === 'home') {
+      openFruitFlow();
+      return;
+    }
+
+    bleDevice.gatt.disconnect();
+    return;
+  }
+
+  const button = $('#startAnalysis');
+  const label = button?.querySelector('span');
+
+  if (label) label.textContent = 'Choose analyzer…';
+  if (button) button.disabled = true;
+
+  try {
+    await connectToAnalyzer();
+  } catch (error) {
+    showToast(error.message || 'Could not connect to the analyzer.');
+    if (label) label.textContent = 'Connect to analyzer';
+  } finally {
+    if (button) button.disabled = false;
+  }
 }
 
 const time = (value) =>
@@ -329,38 +594,39 @@ async function history() {
         store([...databaseRows, ...localOnly].slice(0, 100));
       }
     } catch {
-      // Display locally saved history if the server is temporarily unavailable.
+      // Continue to show locally saved history while the server is unavailable.
     }
   }
 
   const entries = local();
   const list = $('#historyList');
 
-  list.innerHTML = entries
-    .map((entry) => {
-      const groupName = entry.group || entry.foodGroup || 'Device reading';
-      const icon =
-        groupName === 'Fruit' ? '◒' :
-        groupName === 'Vegetables' ? '♧' :
-        groupName === 'Grains' ? '▤' : '◌';
+  if (list) {
+    list.innerHTML = entries
+      .map((entry) => {
+        const groupName = entry.group || entry.foodGroup || 'Device reading';
+        const icon = groupName === 'Fruit' ? '◒' : '◌';
 
-      return `<article class="history-item">
-        <span class="food-badge">${icon}</span>
-        <div>
-          <strong>${entry.food}</strong>
-          <p>${groupName} · ${time(entry.createdAt)}</p>
-        </div>
-        <span class="history-kcal">${entry.calories} kcal</span>
-      </article>`;
-    })
-    .join('');
+        return `<article class="history-item">
+          <span class="food-badge">${icon}</span>
+          <div>
+            <strong>${escapeHTML(entry.food)}</strong>
+            <p>${escapeHTML(groupName)} · ${escapeHTML(time(entry.createdAt))}</p>
+          </div>
+          <span class="history-kcal">${escapeHTML(entry.calories)} kcal</span>
+        </article>`;
+      })
+      .join('');
+  }
 
-  $('#emptyHistory').hidden = entries.length > 0;
+  if ($('#emptyHistory')) $('#emptyHistory').hidden = entries.length > 0;
 }
 
 function latest() {
   const entry = local()[0];
   const element = $('#latestCard');
+
+  if (!element) return;
 
   if (!entry) {
     element.innerHTML =
@@ -369,23 +635,21 @@ function latest() {
   }
 
   const groupName = entry.group || entry.foodGroup || 'Device reading';
-  const icon =
-    groupName === 'Fruit' ? '◒' :
-    groupName === 'Vegetables' ? '♧' :
-    groupName === 'Grains' ? '▤' : '◌';
 
-  element.innerHTML = `<span>${icon}</span>
-    <p><strong>${entry.food}</strong><br/>
-    ${entry.calories} kcal · ${time(entry.createdAt)}</p>`;
+  element.innerHTML = `<span>${groupName === 'Fruit' ? '◒' : '◌'}</span>
+    <p><strong>${escapeHTML(entry.food)}</strong><br/>
+    ${escapeHTML(entry.calories)} kcal · ${escapeHTML(time(entry.createdAt))}</p>`;
 }
 
 async function sync(result) {
   if (!API || !token()) return false;
 
   if (!SAVABLE_GROUPS.includes(result.foodGroup)) {
-    $('#syncCopy').textContent =
-      'This reading is saved on this device. Database history needs a supported food group.';
-    $('#syncState').textContent = 'LOCAL';
+    if ($('#syncCopy')) {
+      $('#syncCopy').textContent =
+        'This reading is saved on this device. Database history needs a supported food group.';
+    }
+    if ($('#syncState')) $('#syncState').textContent = 'LOCAL';
     return false;
   }
 
@@ -409,33 +673,39 @@ async function sync(result) {
 
     if (!response.ok) throw new Error('Database save failed.');
 
-    $('#syncCopy').textContent = 'Your analyzer reading was saved to your database.';
-    $('#syncState').textContent = 'SYNCED';
+    if ($('#syncCopy')) {
+      $('#syncCopy').textContent = 'Your analyzer reading was saved to your database.';
+    }
+    if ($('#syncState')) $('#syncState').textContent = 'SYNCED';
     return true;
   } catch {
-    $('#syncCopy').textContent =
-      'Saved on this device. Database sync failed; try again later.';
-    $('#syncState').textContent = 'PENDING';
+    if ($('#syncCopy')) {
+      $('#syncCopy').textContent =
+        'Saved on this device. Database sync failed; try again later.';
+    }
+    if ($('#syncState')) $('#syncState').textContent = 'PENDING';
     return false;
   }
 }
 
 function setUser(user) {
-  $('#accountName').textContent = user.name;
-  $('#accountEmail').textContent = user.email;
-  $('#accountBtn').textContent = user.name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+  if ($('#accountName')) $('#accountName').textContent = user.name;
+  if ($('#accountEmail')) $('#accountEmail').textContent = user.email;
+  if ($('#accountBtn')) {
+    $('#accountBtn').textContent = user.name
+      .split(/\s+/)
+      .map((part) => part[0])
+      .join('')
+      .slice(0, 2)
+      .toUpperCase();
+  }
 }
 
 $$('[data-view]').forEach((button) => {
   button.addEventListener('click', () => view(button.dataset.view));
 });
 
-$('#accountBtn').onclick = () => view('account');
+$('#accountBtn')?.addEventListener('click', () => view('account'));
 
 $$('[data-auth]').forEach((button) => {
   button.onclick = () => {
@@ -446,25 +716,29 @@ $$('[data-auth]').forEach((button) => {
       item.classList.toggle('chosen', item === button);
     });
 
-    $('#nameField').hidden = !isSignup;
-    $('#password').autocomplete = isSignup ? 'new-password' : 'current-password';
-    $('#authAction').textContent = isSignup
-      ? `Create ${APP_NAME} account`
-      : `Log in to ${APP_NAME}`;
+    if ($('#nameField')) $('#nameField').hidden = !isSignup;
+    if ($('#password')) {
+      $('#password').autocomplete = isSignup ? 'new-password' : 'current-password';
+    }
+    if ($('#authAction')) {
+      $('#authAction').textContent = isSignup
+        ? `Create ${APP_NAME} account`
+        : `Log in to ${APP_NAME}`;
+    }
   };
 });
 
-$('#authForm').onsubmit = async (event) => {
+$('#authForm')?.addEventListener('submit', async (event) => {
   event.preventDefault();
 
   if (!API) {
-    alert('The app server is not configured.');
+    showToast('The app server is not configured.');
     return;
   }
 
-  const name = $('#fullName').value.trim();
-  const email = $('#email').value.trim();
-  const password = $('#password').value;
+  const name = $('#fullName')?.value.trim() || '';
+  const email = $('#email')?.value.trim() || '';
+  const password = $('#password')?.value || '';
   const isSignup = authMode === 'signup';
 
   try {
@@ -483,41 +757,43 @@ $('#authForm').onsubmit = async (event) => {
     localStorage.setItem('nInutri-token', data.token);
 
     setUser(data.user);
-    $('#authScreen').hidden = true;
-    $('#app').hidden = false;
+    if ($('#authScreen')) $('#authScreen').hidden = true;
+    if ($('#app')) $('#app').hidden = false;
 
     await history();
     view('home');
   } catch (error) {
-    alert(error.message);
+    showToast(error.message);
   }
-};
+});
 
-$('#startAnalysis').onclick = async () => {
-  const button = $('#startAnalysis');
-  const label = button.querySelector('span');
+// The Analyze page connect button.
+$('#startAnalysis')?.addEventListener('click', () => handleConnectButton('analyze'));
 
-  if (bleDevice?.gatt?.connected) {
-    bleDevice.gatt.disconnect();
-    return;
-  }
+// The home page analyzer card also starts Bluetooth pairing.
+// Capture the click before the page's normal view-navigation handler.
+document.addEventListener(
+  'click',
+  (event) => {
+    const target = event.target.closest('button, a, [role="button"]');
+    if (!target || !$('#homeView')?.contains(target)) return;
 
-  label.textContent = 'Choose analyzer…';
-  button.disabled = true;
+    const isAnalyzerButton =
+      target.closest('.analyzer-card') ||
+      /connect analyzer|choose analyzer/i.test(target.textContent || '');
 
-  try {
-    await connectToAnalyzer();
-  } catch (error) {
-    alert(error.message || 'Could not connect to the analyzer.');
-    label.textContent = 'Connect to analyzer';
-  } finally {
-    button.disabled = false;
-  }
-};
+    if (!isAnalyzerButton) return;
 
-$('#saveAnalysis').onclick = async () => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    handleConnectButton('home');
+  },
+  true,
+);
+
+$('#saveAnalysis')?.addEventListener('click', async () => {
   if (!current) {
-    alert('Connect the analyzer and wait for a scan first.');
+    showToast('Connect the analyzer and wait for a scan first.');
     return;
   }
 
@@ -534,49 +810,59 @@ $('#saveAnalysis').onclick = async () => {
     await sync(saved);
   }
 
-  $('#saveAnalysis span').textContent = 'Saved';
+  const label = $('#saveAnalysis span');
+  if (label) label.textContent = 'Saved';
+
   setTimeout(() => {
-    $('#saveAnalysis span').textContent = 'Save to history';
+    if (label) label.textContent = 'Save to history';
     view('history');
   }, 500);
-};
+});
 
-$('#clearHistory').onclick = () => {
+$('#clearHistory')?.addEventListener('click', () => {
   store([]);
   history();
   latest();
-};
+});
 
-$('#signOut').onclick = () => {
+$('#signOut')?.addEventListener('click', () => {
   if (bleDevice?.gatt?.connected) bleDevice.gatt.disconnect();
 
   localStorage.removeItem('nInutri-user');
   localStorage.removeItem('nInutri-token');
-  $('#app').hidden = true;
-  $('#authScreen').hidden = false;
-};
 
-groupOptions();
-subfoods();
+  if ($('#app')) $('#app').hidden = true;
+  if ($('#authScreen')) $('#authScreen').hidden = false;
+});
+
 history();
 latest();
 
 if (API) {
-  $('#syncCopy').textContent = token()
-    ? 'Database sync is ready for supported food groups.'
-    : 'Log in to save analyzer readings to your database.';
-  $('#syncState').textContent = token() ? 'READY' : 'LOGIN';
+  if ($('#syncCopy')) {
+    $('#syncCopy').textContent = token()
+      ? 'Database sync is ready for supported food groups.'
+      : 'Log in to save analyzer readings to your database.';
+  }
+  if ($('#syncState')) $('#syncState').textContent = token() ? 'READY' : 'LOGIN';
 }
 
-const user = JSON.parse(localStorage.getItem('nInutri-user') || 'null');
+let user = null;
+try {
+  user = JSON.parse(localStorage.getItem('nInutri-user') || 'null');
+} catch {
+  user = null;
+}
 
 if (user && (!API || token())) {
   setUser(user);
-  $('#authScreen').hidden = true;
-  $('#app').hidden = false;
+  if ($('#authScreen')) $('#authScreen').hidden = true;
+  if ($('#app')) $('#app').hidden = false;
   history().then(() => view('home'));
 }
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js');
+  navigator.serviceWorker.register('./sw.js').catch((error) => {
+    console.warn('Service worker registration failed:', error);
+  });
 }
