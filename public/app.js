@@ -65,7 +65,6 @@ while (brandText.nextNode()) {
     brandText.currentNode.nodeValue.replaceAll('nInutri', APP_NAME);
 }
 
-// Replace leftover demo wording in the current page.
 const textChanges = [
   ['#authScreen .auth-card .eyebrow', 'SMART NIR FOOD ANALYZER'],
   ['#authScreen .auth-card .lede', 'Connect your analyzer to receive live food readings.'],
@@ -109,7 +108,7 @@ if (metricGrid && !$('#temperature')) {
   );
 }
 
-// Theme-matching connection message and food selection dialog.
+// Add the connection toast and fruit selection dialog.
 const flowStyles = document.createElement('style');
 flowStyles.textContent = `
   #analyzerToast {
@@ -454,7 +453,6 @@ function parseDeviceMessage(line) {
 
   current = {
     id: `local-${crypto.randomUUID?.() || Date.now()}`,
-    // The food and nutrition values shown come from the ESP32 message.
     food: foodName,
     foodGroup:
       message.foodGroup ||
@@ -550,12 +548,16 @@ async function connectToAnalyzer() {
   if (label) label.textContent = 'Disconnect analyzer';
 
   showToast('Connection successful');
+
+  // Set Analyze as the page underneath the dialog, including when connecting from Home.
+  view('analyze');
   openFruitFlow();
 }
 
 async function handleConnectButton(source = 'analyze') {
   if (bleDevice?.gatt?.connected) {
     if (source === 'home') {
+      view('analyze');
       openFruitFlow();
       return;
     }
@@ -782,12 +784,11 @@ $('#authForm')?.addEventListener('submit', async (event) => {
   }
 });
 
-// Connect button on the Analyze page.
 $('#startAnalysis')?.addEventListener('click', () => {
   handleConnectButton('analyze');
 });
 
-// Connect button on the Home page.
+// Make the analyzer card on Home start Bluetooth connection too.
 document.addEventListener(
   'click',
   (event) => {
