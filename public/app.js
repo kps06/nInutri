@@ -16,6 +16,7 @@ const API =
       : ''
   );
 
+const BLE_DEVICE_NAME = 'NInutri';
 const NUS_SERVICE_UUID = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
 const NUS_TX_UUID = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 
@@ -64,7 +65,7 @@ while (brandText.nextNode()) {
     brandText.currentNode.nodeValue.replaceAll('nInutri', APP_NAME);
 }
 
-// Update leftover demo wording in the existing page.
+// Remove remaining demo wording from the existing page.
 const textChanges = [
   ['#authScreen .auth-card .eyebrow', 'SMART NIR FOOD ANALYZER'],
   ['#authScreen .auth-card .lede', 'Connect your analyzer to receive live food readings.'],
@@ -103,7 +104,7 @@ if (metricGrid && !$('#temperature')) {
   );
 }
 
-// Add theme-matching styles and the fruit selection dialog.
+// Add the connection message and category/fruit selection dialog.
 const flowStyles = document.createElement('style');
 flowStyles.textContent = `
   #analyzerToast {
@@ -169,10 +170,6 @@ flowStyles.textContent = `
     font-size: 14px;
     line-height: 1.55;
   }
-  #fruitFlowDialog .flow-options {
-    display: grid;
-    gap: 10px;
-  }
   #fruitFlowDialog button {
     min-height: 50px;
     padding: 12px 16px;
@@ -180,7 +177,10 @@ flowStyles.textContent = `
     border-radius: 13px;
     color: #f8f5f5;
     background: #1c191a;
-    font: 600 15px/1.3 inherit;
+    font-family: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.3;
     cursor: pointer;
     transition: border-color .15s ease, background .15s ease, transform .15s ease;
   }
@@ -205,6 +205,10 @@ flowStyles.textContent = `
     border-radius: 50%;
     color: #b8b0b2;
     font-size: 21px;
+  }
+  #fruitFlowDialog .flow-options {
+    display: grid;
+    gap: 10px;
   }
   #fruitFlowDialog .flow-fruits {
     display: grid;
@@ -249,6 +253,11 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove('visible'), 3000);
 }
 
+function closeFruitFlow() {
+  const overlay = $('#fruitFlowOverlay');
+  if (overlay) overlay.hidden = true;
+}
+
 function openFruitFlow() {
   const overlay = $('#fruitFlowOverlay');
   const title = $('#fruitFlowTitle');
@@ -266,7 +275,8 @@ function openFruitFlow() {
   $('#selectFoodCategory').onclick = () => {
     title.textContent = 'Select food category';
     copy.textContent = 'Choose the type of food you are going to scan.';
-    options.innerHTML = '<button class="flow-primary" id="selectFruits">Fruits</button>';
+    options.innerHTML =
+      '<button class="flow-primary" id="selectFruits">Fruits</button>';
 
     $('#selectFruits').onclick = () => {
       title.textContent = 'Select a fruit';
@@ -284,7 +294,7 @@ function openFruitFlow() {
           selectedFruit = button.dataset.fruit;
           title.textContent = `${selectedFruit} selected`;
           copy.textContent =
-            'Place it on the analyzer. The nutrition reading will appear here when the ESP32 sends its scan.';
+            'Place it on the analyzer. The nutrition reading will appear when the ESP32 sends its scan.';
           options.innerHTML =
             '<button class="flow-primary" id="closeFruitFlowAfterSelection">Continue waiting for scan</button>';
           $('#closeFruitFlowAfterSelection').onclick = closeFruitFlow;
@@ -296,12 +306,8 @@ function openFruitFlow() {
   overlay.hidden = false;
 }
 
-function closeFruitFlow() {
-  const overlay = $('#fruitFlowOverlay');
-  if (overlay) overlay.hidden = true;
-}
-
 $('#closeFruitFlow').onclick = closeFruitFlow;
+
 $('#fruitFlowOverlay').addEventListener('click', (event) => {
   if (event.target === $('#fruitFlowOverlay')) closeFruitFlow();
 });
@@ -320,18 +326,18 @@ function escapeHTML(value) {
   })[character]);
 }
 
-const initialMetric = (selector, value) => {
+const setText = (selector, value) => {
   const element = $(selector);
   if (element) element.textContent = value;
 };
 
-initialMetric('#foodName', 'Waiting for analyzer');
-initialMetric('#foodGroupName', 'ESP32 live reading');
-initialMetric('#weight', '—');
-initialMetric('#protein', '—');
-initialMetric('#carbs', '—');
-initialMetric('#fats', '—');
-initialMetric('#temperature', '—');
+setText('#foodName', 'Waiting for analyzer');
+setText('#foodGroupName', 'ESP32 live reading');
+setText('#weight', '—');
+setText('#protein', '—');
+setText('#carbs', '—');
+setText('#fats', '—');
+setText('#temperature', '—');
 
 if ($('#calories')) $('#calories').innerHTML = '— <small>kcal</small>';
 
@@ -385,19 +391,19 @@ function guessFoodGroup(foodName) {
 function showResult(result) {
   current = result;
 
-  initialMetric('#foodName', result.food);
-  initialMetric('#foodGroupName', result.foodGroup || 'ESP32 live reading');
+  setText('#foodName', result.food);
+  setText('#foodGroupName', result.foodGroup || 'ESP32 live reading');
 
   if ($('#calories')) {
     $('#calories').innerHTML =
       `${Number(result.calories).toFixed(1)} <small>kcal</small>`;
   }
 
-  initialMetric('#weight', `${Number(result.weight).toFixed(2)} g`);
-  initialMetric('#protein', `${Number(result.protein).toFixed(2)}g`);
-  initialMetric('#carbs', `${Number(result.carbs).toFixed(2)}g`);
-  initialMetric('#fats', `${Number(result.fats).toFixed(2)}g`);
-  initialMetric('#temperature', `${Number(result.temperature).toFixed(2)}°C`);
+  setText('#weight', `${Number(result.weight).toFixed(2)} g`);
+  setText('#protein', `${Number(result.protein).toFixed(2)}g`);
+  setText('#carbs', `${Number(result.carbs).toFixed(2)}g`);
+  setText('#fats', `${Number(result.fats).toFixed(2)}g`);
+  setText('#temperature', `${Number(result.temperature).toFixed(2)}°C`);
 
   const energyLabel = $('#resultsView .energy-card > span');
   if (energyLabel) {
@@ -443,10 +449,12 @@ function parseDeviceMessage(line) {
 
   current = {
     id: `local-${crypto.randomUUID?.() || Date.now()}`,
-    // The displayed food and all nutrition values come from the ESP32 payload.
+    // Food and nutrition values displayed come from the ESP32 message.
     food: foodName,
-    // Fruit is only the app's selected category; it does not change the reading.
-    foodGroup: message.foodGroup || message.food_group ||
+    // This is the app-selected category, not a nutrition value.
+    foodGroup:
+      message.foodGroup ||
+      message.food_group ||
       (selectedFruit ? 'Fruit' : guessFoodGroup(foodName)),
     weight: values.weight,
     temperature: values.temperature,
@@ -510,7 +518,7 @@ async function connectToAnalyzer() {
   bleDecoder = new TextDecoder();
 
   bleDevice = await navigator.bluetooth.requestDevice({
-    filters: [{ name: 'Smart-NIR-Analyzer' }],
+    filters: [{ name: BLE_DEVICE_NAME }],
     optionalServices: [NUS_SERVICE_UUID],
   });
 
@@ -594,7 +602,7 @@ async function history() {
         store([...databaseRows, ...localOnly].slice(0, 100));
       }
     } catch {
-      // Continue to show locally saved history while the server is unavailable.
+      // Keep displaying local history if the server is temporarily unavailable.
     }
   }
 
@@ -691,6 +699,7 @@ async function sync(result) {
 function setUser(user) {
   if ($('#accountName')) $('#accountName').textContent = user.name;
   if ($('#accountEmail')) $('#accountEmail').textContent = user.email;
+
   if ($('#accountBtn')) {
     $('#accountBtn').textContent = user.name
       .split(/\s+/)
@@ -717,9 +726,11 @@ $$('[data-auth]').forEach((button) => {
     });
 
     if ($('#nameField')) $('#nameField').hidden = !isSignup;
+
     if ($('#password')) {
       $('#password').autocomplete = isSignup ? 'new-password' : 'current-password';
     }
+
     if ($('#authAction')) {
       $('#authAction').textContent = isSignup
         ? `Create ${APP_NAME} account`
@@ -767,14 +778,17 @@ $('#authForm')?.addEventListener('submit', async (event) => {
   }
 });
 
-// The Analyze page connect button.
-$('#startAnalysis')?.addEventListener('click', () => handleConnectButton('analyze'));
+// Connect button on the Analyze page.
+$('#startAnalysis')?.addEventListener('click', () => {
+  handleConnectButton('analyze');
+});
 
-// The home page analyzer card also starts Bluetooth pairing.
-// Capture the click before the page's normal view-navigation handler.
+// Make the analyzer card on the Home page start Bluetooth connection too.
 document.addEventListener(
   'click',
   (event) => {
+    if (!(event.target instanceof Element)) return;
+
     const target = event.target.closest('button, a, [role="button"]');
     if (!target || !$('#homeView')?.contains(target)) return;
 
